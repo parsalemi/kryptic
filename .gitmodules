@@ -1,0 +1,6 @@
+[submodule "kryptic-frontend"]
+	path = kryptic-frontend
+	url = https://github.com/parsalemi/kryptic-frontend.git
+[submodule "kryptic-backend"]
+	path = kryptic-backend
+	url = https://github.com/parsalemi/kryptic-backend.git
