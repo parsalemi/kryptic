@@ -82,8 +82,15 @@ kryptic/
    - `CORS_ORIGIN` (for example `http://localhost`)
    - `ADMIN_USERNAME` (3-50 chars) and `ADMIN_PASSWORD` (8+ chars) - the
      bootstrap `super_admin` account created on backend start
-   - Optionally `FRONTEND_PORT` (default `80`), token lifetimes, database pool
-     sizes, and the optional `JWT_2FA_SECRET` / `JWT_RESET_SECRET`.
+   - Optionally token lifetimes, database pool sizes, and the optional
+     `JWT_2FA_SECRET` / `JWT_RESET_SECRET` / `RECOVERY_CODE_PEPPER`.
+   - `DB_HOST=postgres` and `DB_PORT=5432` for the backend inside Compose;
+     `DB_USER` / `DB_PASSWORD` / `DB_NAME` default to the `POSTGRES_*` values
+     above when omitted.
+
+   Compose loads `.env` with `env_file`; it does not define environment
+   variables inline. `NODE_ENV=production` and `PORT=3000` are fixed in the
+   backend Dockerfile, and the frontend is published on host port 80.
 
    Never commit the real `.env`.
 
@@ -96,10 +103,11 @@ kryptic/
    Compose builds both app images, starts PostgreSQL first and waits for its
    health check, then starts the backend (which applies database migrations and
    creates/updates the bootstrap super admin), then starts the frontend nginx
-   container. Only the frontend port is published; nginx proxies `/api`,
-   `/uploads` and `/socket.io` to the backend on the internal network.
+   container. Only the frontend port (80) is published; nginx proxies `/api`,
+   `/uploads`, `/socket.io` and `/health` to the backend on the internal
+   network.
 
-4. Open `http://localhost` (or `http://localhost:<FRONTEND_PORT>`). Sign in with
+4. Open `http://localhost`. Sign in with
    the `ADMIN_USERNAME` / `ADMIN_PASSWORD` from `.env` to access the initial
    super-admin account.
 
@@ -143,7 +151,7 @@ so use a local PostgreSQL instance or run the full stack with Compose.
    ```sh
    cd kryptic-backend
    npm install
-   # Create .env.development in this folder (see kryptic-backend/README.md)
+   # Create .env.dev in this folder (see kryptic-backend/README.md)
    npm run migrate
    npm run dev
    ```
@@ -177,12 +185,14 @@ for the exact `.env.production` and build/start steps:
 
 ## Configuration overview
 
-- **Docker Compose:** reads `kryptic/.env` automatically. All credentials,
-  JWT secrets, the bootstrap admin login and `FRONTEND_PORT` come from that
-  file; see `.env.example`.
-- **Local backend:** reads `.env.development` for `npm run dev` /
-  `npm run migrate`, and `.env.production` for `npm run build`-compiled
-  `npm start`. Both files live in `kryptic-backend/` and are git-ignored.
+- **Docker Compose:** loads `kryptic/.env` through `env_file`. All postgres
+  and backend variables (database credentials, JWT secrets, bootstrap admin
+  login and optional overrides) come from that file; see `.env.example`.
+- **Local backend:** `.env.dev` is preferred for `npm run dev` /
+  `npm run migrate` (legacy `.env.development` is still accepted as a fallback),
+  and `.env.production` is used for the compiled `npm start`. Existing
+  environment variables are never overridden by dotenv. All these files live in
+  `kryptic-backend/` and are git-ignored.
 - **Frontend:** API and Socket.IO paths are relative (`/api`, `/socket.io`),
   configured in `kryptic-frontend/src/app/core/config/app-config.ts`; the dev
   proxy and production nginx config handle forwarding.

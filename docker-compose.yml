@@ -1,15 +1,20 @@
 # Kryptic - End-to-End Encrypted Chat
 #
-# This compose file lives in the parent `kryptic/` folder, one level above the
+# This Compose file lives in the parent `kryptic/` folder, one level above the
 # separate `kryptic-backend` and `kryptic-frontend` projects.
 #
-# First run:
+# Environment variables are NOT defined in this file. Instead, both PostgreSQL
+# and the backend receive their variables from the `.env` file in this folder
+# via `env_file`:
+#
 #   cd kryptic/
-#   cp .env.example .env      # then edit credentials, secrets and admin login
+#   cp .env.example .env      # first run only; then edit .env
 #   docker compose up -d --build
 #
-# After editing `.env` (or pulling code changes), apply the changes by
-# re-running from this folder:
+# If `.env` is missing, Compose stops until you create it.
+#
+# After editing `.env` or pulling code changes, apply the changes from this
+# folder by recreating the containers:
 #   docker compose up -d --build
 #
 # Stop (keeps data):
@@ -18,33 +23,27 @@
 #   docker compose down -v
 #
 # How it works across folders:
-#   * Compose resolves every relative path (build context, volumes) relative
-#     to the folder that CONTAINS this docker-compose.yml file (here: kryptic/),
-#     NOT relative to the folder you run the command from.
-#   * Compose automatically loads `.env` next to this file and substitutes the
-#     ${VARIABLES} below. All credentials, secrets and the admin login live in
-#     that one file; none are hardcoded here.
+#   * Compose resolves every relative path (build context, volumes, env_file)
+#     relative to the folder that CONTAINS this docker-compose.yml file
+#     (here: kryptic/), NOT relative to the folder you run the command from.
 #   * `build: context: ./kryptic-backend`  -> kryptic/kryptic-backend
 #   * `build: context: ./kryptic-frontend` -> kryptic/kryptic-frontend
 #   * All three services share the `kryptic-network` bridge, so they can
-#     reach each other by service name (e.g. frontend reaches backend at
-#     http://backend:3000). Only the frontend publishes a host port.
-#   * The frontend (nginx) proxies /api and /socket.io to the backend, so the
-#     browser talks to the frontend on the same origin (no CORS issues).
-#
-# Missing required values make Compose stop with the "Set ... in .env" message
-# below, so a fresh checkout cannot silently start with default credentials.
-#
+#     reach each other by service name (frontend -> backend:3000, backend ->
+#     postgres:5432).
+#   * Only the frontend publishes a host port (80). Backend and database stay
+#     on the internal network.
+#   * The frontend nginx proxies /api, /uploads, /socket.io and /health to the
+#     backend, so the browser uses the same origin.
+
 services:
   # -------------------------------------------------------------------------
   # Database
   # -------------------------------------------------------------------------
   postgres:
     image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: "${POSTGRES_USER:?Set POSTGRES_USER in kryptic/.env (copy .env.example)}"
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in kryptic/.env (copy .env.example)}"
-      POSTGRES_DB: "${POSTGRES_DB:?Set POSTGRES_DB in kryptic/.env (copy .env.example)}"
+    env_file:
+      - .env
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -63,41 +62,11 @@ services:
     build:
       context: ./kryptic-backend
       dockerfile: Dockerfile
-    environment:
-      # Every `${VARIABLE}` below is substituted by Docker Compose from the
-      # `kryptic/.env` file (Compose loads it automatically). The literal values
-      # are internal container wiring, not deployment settings: the backend
-      # port is tied to the nginx proxy (backend:3000), and NODE_ENV must stay
-      # `production` so the container uses the compiled migrations.
-      NODE_ENV: production
-      PORT: "3000"
-      # Inside Docker, "localhost" would mean the backend container itself.
-      # Point the database connection at the postgres service by name, using
-      # the SAME credentials the postgres container is initialised with.
-      DB_HOST: postgres
-      DB_PORT: "5432"
-      DB_USER: "${POSTGRES_USER:?Set POSTGRES_USER in kryptic/.env (copy .env.example)}"
-      DB_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in kryptic/.env (copy .env.example)}"
-      DB_NAME: "${POSTGRES_DB:?Set POSTGRES_DB in kryptic/.env (copy .env.example)}"
-      DB_POOL_MIN: "${DB_POOL_MIN:-2}"
-      DB_POOL_MAX: "${DB_POOL_MAX:-10}"
-      # Signing secrets come from kryptic/.env; never commit real values.
-      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in kryptic/.env (copy .env.example)}"
-      JWT_REFRESH_SECRET: "${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET in kryptic/.env (copy .env.example)}"
-      JWT_EXPIRES_IN: "${JWT_EXPIRES_IN:-7d}"
-      JWT_REFRESH_EXPIRES_IN: "${JWT_REFRESH_EXPIRES_IN:-30d}"
-      # Blank values fall back to secrets derived from JWT_SECRET.
-      JWT_2FA_SECRET: "${JWT_2FA_SECRET:-}"
-      JWT_RESET_SECRET: "${JWT_RESET_SECRET:-}"
-      # Same-origin proxying via nginx means CORS rarely triggers, but keep a
-      # sensible origin for anyone calling the backend directly.
-      CORS_ORIGIN: "${CORS_ORIGIN:?Set CORS_ORIGIN in kryptic/.env (copy .env.example)}"
-      # Bootstrap super admin created/promoted on backend start. This is the
-      # only account that can add or remove admins.
-      ADMIN_USERNAME: "${ADMIN_USERNAME:?Set ADMIN_USERNAME in kryptic/.env (copy .env.example)}"
-      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in kryptic/.env (copy .env.example)}"
-    # No published port: the browser reaches the API through nginx on :80.
-    # This also avoids clashing with a local `npm run dev` backend on :3000.
+    env_file:
+      - .env
+    # NODE_ENV=production and PORT=3000 are set in the backend Dockerfile.
+    # nginx proxies to backend:3000, so the backend is not published on the
+    # host (this also avoids clashing with a local backend dev server on 3000).
     expose:
       - "3000"
     volumes:
@@ -123,7 +92,7 @@ services:
       context: ./kryptic-frontend
       dockerfile: Dockerfile
     ports:
-      - "${FRONTEND_PORT:-80}:80"
+      - "80:80"
     depends_on:
       backend:
         condition: service_healthy

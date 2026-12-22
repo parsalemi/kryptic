@@ -1,0 +1,4 @@
+# Local Docker Compose environment (contains credentials/secrets)
+.env
+.env.*
+!.env.example
