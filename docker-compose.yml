@@ -31,8 +31,12 @@
 #   * All three services share the `kryptic-network` bridge, so they can
 #     reach each other by service name (frontend -> backend:3000, backend ->
 #     postgres:5432).
-#   * Only the frontend publishes a host port (80). Backend and database stay
-#     on the internal network.
+#   * Only the frontend publishes a host port, bound to loopback
+#     (127.0.0.1:8080 by default) for a host reverse proxy. Backend and
+#     database stay on the internal network.
+#   * The frontend container serves HTTP on port 80. Terminate HTTPS in a
+#     host reverse proxy and forward the public domain to
+#     http://127.0.0.1:8080 (see README.md for an nginx example).
 #   * The frontend nginx proxies /api, /uploads, /socket.io and /health to the
 #     backend, so the browser uses the same origin.
 
@@ -92,7 +96,7 @@ services:
       context: ./kryptic-frontend
       dockerfile: Dockerfile
     ports:
-      - "80:80"
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
     depends_on:
       backend:
         condition: service_healthy
