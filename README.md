@@ -79,7 +79,8 @@ kryptic/
 
    - `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`
    - `JWT_SECRET`, `JWT_REFRESH_SECRET` (long random values, 32+ chars)
-   - `CORS_ORIGIN` (for example `http://localhost`)
+   - `CORS_ORIGIN` (for example `http://127.0.0.1:8080` locally, or
+     `https://kryptic.example.com` behind an HTTPS reverse proxy)
    - `ADMIN_USERNAME` (3-50 chars) and `ADMIN_PASSWORD` (8+ chars) - the
      bootstrap `super_admin` account created on backend start
    - Optionally token lifetimes, database pool sizes, and the optional
@@ -87,10 +88,14 @@ kryptic/
    - `DB_HOST=postgres` and `DB_PORT=5432` for the backend inside Compose;
      `DB_USER` / `DB_PASSWORD` / `DB_NAME` default to the `POSTGRES_*` values
      above when omitted.
+   - Optionally `FRONTEND_PORT` (default `8080`) for the loopback port the
+     frontend is published on.
 
    Compose loads `.env` with `env_file`; it does not define environment
    variables inline. `NODE_ENV=production` and `PORT=3000` are fixed in the
-   backend Dockerfile, and the frontend is published on host port 80.
+   backend Dockerfile. The frontend container serves HTTP on port 80 and is
+   published only on server loopback (`127.0.0.1:8080` by default) for a
+   reverse proxy; see [Serving over HTTPS with a reverse proxy](#serving-over-https-with-a-reverse-proxy).
 
    Never commit the real `.env`.
 
@@ -103,13 +108,13 @@ kryptic/
    Compose builds both app images, starts PostgreSQL first and waits for its
    health check, then starts the backend (which applies database migrations and
    creates/updates the bootstrap super admin), then starts the frontend nginx
-   container. Only the frontend port (80) is published; nginx proxies `/api`,
-   `/uploads`, `/socket.io` and `/health` to the backend on the internal
-   network.
+   container. Only the frontend port is published, bound to `127.0.0.1`; its
+   nginx proxies `/api`, `/uploads`, `/socket.io` and `/health` to the backend
+   on the internal network.
 
-4. Open `http://localhost`. Sign in with
-   the `ADMIN_USERNAME` / `ADMIN_PASSWORD` from `.env` to access the initial
-   super-admin account.
+4. Open `http://127.0.0.1:8080` locally (or `https://your-domain` through your
+   reverse proxy). Sign in with the `ADMIN_USERNAME` / `ADMIN_PASSWORD` from
+   `.env` to access the initial super-admin account.
 
 5. Useful lifecycle commands, run from `kryptic/`:
 
@@ -135,6 +140,81 @@ docker compose up -d --build
 - `POSTGRES_PASSWORD` is only applied when the database volume is first created.
   To change it on an existing volume, wipe the data with
   `docker compose down -v` or update the role password inside PostgreSQL first.
+
+### Serving over HTTPS with a reverse proxy
+
+The Compose stack serves HTTP only. On a shared server, keep HTTPS on the
+server's existing reverse proxy (nginx, Caddy, Traefik, etc.) and forward a
+dedicated subdomain to the Kryptic frontend:
+
+```text
+Browser --HTTPS :443--> host reverse proxy --HTTP--> 127.0.0.1:8080 -> frontend container :80
+```
+
+The frontend container's nginx already proxies `/api`, `/uploads`,
+`/socket.io` and `/health` to the backend, so the host reverse proxy only needs
+to forward all paths to `http://127.0.0.1:8080`.
+
+1. Point a DNS record such as `kryptic.example.com` at the server.
+2. Set `CORS_ORIGIN=https://kryptic.example.com` in `.env` and recreate the
+   stack with `docker compose up -d`. If host port `8080` is already used, set
+   another `FRONTEND_PORT` in `.env`.
+3. Add a reverse-proxy server block. Example for host nginx:
+
+   ```nginx
+   server {
+       listen 80;
+       listen [::]:80;
+       server_name kryptic.example.com;
+
+       location /.well-known/acme-challenge/ {
+           root /var/www/certbot;
+       }
+
+       location / {
+           return 301 https://$host$request_uri;
+       }
+   }
+
+   server {
+       listen 443 ssl http2;
+       listen [::]:443 ssl http2;
+       server_name kryptic.example.com;
+
+       ssl_certificate /etc/letsencrypt/live/kryptic.example.com/fullchain.pem;
+       ssl_certificate_key /etc/letsencrypt/live/kryptic.example.com/privkey.pem;
+
+       # Kryptic allows uploads up to 50 MB; its container nginx uses 55m.
+       client_max_body_size 60m;
+
+       location / {
+           proxy_pass http://127.0.0.1:8080;
+           proxy_http_version 1.1;
+           proxy_set_header Host $host;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+           proxy_set_header X-Forwarded-Proto $scheme;
+
+           # Socket.IO / WebSocket support.
+           proxy_set_header Upgrade $http_upgrade;
+           proxy_set_header Connection "upgrade";
+           proxy_read_timeout 300s;
+           proxy_send_timeout 300s;
+
+           # Avoid buffering large encrypted uploads.
+           proxy_buffering off;
+           proxy_request_buffering off;
+       }
+   }
+   ```
+
+4. Obtain/reload the TLS certificate (for example with Certbot) and reload the
+   reverse proxy.
+
+Use a subdomain rather than a path prefix: the Angular app and its nginx config
+expect to be served from `/`. If the reverse proxy runs in another Docker
+container, attach the Kryptic frontend to that proxy's network and remove the
+published port instead of using `127.0.0.1`.
 
 ## Local development without Docker
 
@@ -187,7 +267,9 @@ for the exact `.env.production` and build/start steps:
 
 - **Docker Compose:** loads `kryptic/.env` through `env_file`. All postgres
   and backend variables (database credentials, JWT secrets, bootstrap admin
-  login and optional overrides) come from that file; see `.env.example`.
+  login and optional overrides) come from that file; see `.env.example`. The
+  frontend is published only on server loopback (`127.0.0.1:${FRONTEND_PORT:-8080}`)
+  for a reverse proxy; `FRONTEND_PORT` defaults to `8080`.
 - **Local backend:** `.env.dev` is preferred for `npm run dev` /
   `npm run migrate` (legacy `.env.development` is still accepted as a fallback),
   and `.env.production` is used for the compiled `npm start`. Existing
