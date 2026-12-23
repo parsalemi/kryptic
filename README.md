@@ -257,8 +257,8 @@ so use a local PostgreSQL instance or run the full stack with Compose.
 Each sub-project can also be built and run locally; see the component READMEs
 for the exact `.env.production` and build/start steps:
 
-- Backend: `npm run build` followed by `npm start` (requires PostgreSQL and
-  `.env.production`).
+- Backend: `npm run prod` (runs `npm run build`, then `npm start`; requires
+  PostgreSQL and `.env.production`).
 - Frontend: `npm run build` produces the static bundle in
   `dist/chat-frontend/browser`; the included Dockerfile serves it with nginx and
   proxies API/socket requests to the backend.
@@ -272,9 +272,9 @@ for the exact `.env.production` and build/start steps:
   for a reverse proxy; `FRONTEND_PORT` defaults to `8080`.
 - **Local backend:** `.env.dev` is preferred for `npm run dev` /
   `npm run migrate` (legacy `.env.development` is still accepted as a fallback),
-  and `.env.production` is used for the compiled `npm start`. Existing
-  environment variables are never overridden by dotenv. All these files live in
-  `kryptic-backend/` and are git-ignored.
+  and `.env.production` is used for the compiled `npm start` / `npm run prod`.
+  Existing environment variables are never overridden by dotenv. All these
+  files live in `kryptic-backend/` and are git-ignored.
 - **Frontend:** API and Socket.IO paths are relative (`/api`, `/socket.io`),
   configured in `kryptic-frontend/src/app/core/config/app-config.ts`; the dev
   proxy and production nginx config handle forwarding.
